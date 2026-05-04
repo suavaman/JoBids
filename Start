@@ -1,0 +1,550 @@
+import React, { useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+
+const initialJobs = [
+  {
+    id: 1,
+    title: "Move office furniture",
+    category: "Moving Help",
+    location: "Los Angeles, CA",
+    budget: 350,
+    deadline: "2 days",
+    description: "Move desks, chairs, and filing cabinets from one office room to another.",
+    poster: "Arrow Metal Stamping",
+    source: "Direct Post",
+    sourceUrl: "",
+    applyUrl: "",
+    bids: [
+      { name: "Mike R.", amount: 300, note: "I can bring a helper and a dolly." },
+      { name: "Javier T.", amount: 325, note: "I can start tomorrow morning." },
+    ],
+  },
+  {
+    id: 2,
+    title: "Check sheet metal parts",
+    category: "Inspection",
+    location: "Hawthorne, CA",
+    budget: 500,
+    deadline: "1 week",
+    description: "Check part sizes, write down results, and make a simple report.",
+    poster: "Precision Fabrication Co.",
+    source: "Direct Post",
+    sourceUrl: "",
+    applyUrl: "",
+    bids: [
+      { name: "Roscoe M.", amount: 450, note: "I have aerospace inspection and FAIR experience." },
+    ],
+  },
+  {
+    id: 3,
+    title: "Edit product photos",
+    category: "Photo Work",
+    location: "Remote",
+    budget: 225,
+    deadline: "5 days",
+    description: "Clean up 20 product photos for an online store. White background preferred.",
+    poster: "Small Biz Seller",
+    source: "Direct Post",
+    sourceUrl: "",
+    applyUrl: "",
+    bids: [],
+  },
+];
+
+const jobCategoryOptions = ["Moving Help", "Inspection", "Photo Work", "Repair", "Delivery", "Office Help"];
+
+function Icon({ name, size = 18, className = "" }) {
+  const icons = {
+    briefcase: "💼",
+    dollar: "💵",
+    clock: "⏱️",
+    pin: "📍",
+    search: "🔎",
+    plus: "+",
+    gavel: "🤝",
+    user: "👤",
+    shield: "✅",
+    star: "⭐",
+    list: "📋",
+    heart: "💙",
+    link: "🔗",
+    import: "📥",
+    external: "↗️",
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center justify-center leading-none ${className}`}
+      style={{ width: size, height: size, fontSize: Math.max(14, size - 2) }}
+      aria-hidden="true"
+    >
+      {icons[name] || "•"}
+    </span>
+  );
+}
+
+function money(value) {
+  const numericValue = Number(value);
+  if (!Number.isFinite(numericValue)) return "$0";
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(numericValue);
+}
+
+function filterJobs(jobs, search, category) {
+  return jobs.filter((job) => {
+    const haystack = `${job.title} ${job.description} ${job.location} ${job.category} ${job.source}`.toLowerCase();
+    const matchesSearch = haystack.includes(search.trim().toLowerCase());
+    const matchesCategory = category === "All" || job.category === category;
+    return matchesSearch && matchesCategory;
+  });
+}
+
+function looksLikeCraigslistUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.toLowerCase().includes("craigslist.org");
+  } catch {
+    return false;
+  }
+}
+
+function safeExternalUrl(url) {
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol)) return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function runSelfTests() {
+  const tests = [];
+
+  tests.push({ name: "Money shows as dollars", passed: money(350) === "$350" });
+  tests.push({ name: "Search finds Hawthorne job", passed: filterJobs(initialJobs, "hawthorne", "All").length === 1 });
+  tests.push({ name: "Category filter works", passed: filterJobs(initialJobs, "", "Photo Work").length === 1 });
+  tests.push({ name: "Empty search shows all jobs", passed: filterJobs(initialJobs, "", "All").length === initialJobs.length });
+  tests.push({ name: "Craigslist link is recognized", passed: looksLikeCraigslistUrl("https://losangeles.craigslist.org/lac/lbg/d/example/123.html") });
+  tests.push({ name: "Bad link is blocked", passed: safeExternalUrl("javascript:alert(1)") === "" });
+
+  return tests;
+}
+
+export default function JobBidMarketplace() {
+  const [jobs, setJobs] = useState(initialJobs);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+  const [selectedJob, setSelectedJob] = useState(initialJobs[0]);
+  const [newJob, setNewJob] = useState({ title: "", category: "Moving Help", location: "", budget: "", deadline: "", description: "" });
+  const [importJob, setImportJob] = useState({ craigslistUrl: "", applyUrl: "", title: "", category: "Moving Help", location: "", budget: "", deadline: "", description: "" });
+  const [bid, setBid] = useState({ name: "", amount: "", note: "" });
+  const [formMessage, setFormMessage] = useState("");
+  const [importMessage, setImportMessage] = useState("");
+  const [bidMessage, setBidMessage] = useState("");
+
+  const categories = ["All", ...Array.from(new Set([...jobCategoryOptions, ...jobs.map((job) => job.category)]))];
+  const testResults = useMemo(() => runSelfTests(), []);
+  const filteredJobs = useMemo(() => filterJobs(jobs, search, category), [jobs, search, category]);
+  const totalBids = jobs.reduce((sum, job) => sum + job.bids.length, 0);
+  const importedJobs = jobs.filter((job) => job.source === "Craigslist Import").length;
+
+  function addJob(e) {
+    e.preventDefault();
+    setFormMessage("");
+
+    const budgetNumber = Number(newJob.budget);
+    if (!newJob.title.trim() || !newJob.location.trim() || !newJob.description.trim()) {
+      setFormMessage("Please add a title, place, and job details.");
+      return;
+    }
+
+    if (!Number.isFinite(budgetNumber) || budgetNumber <= 0) {
+      setFormMessage("Please enter a real budget over $0.");
+      return;
+    }
+
+    const job = {
+      id: Date.now(),
+      title: newJob.title.trim(),
+      category: newJob.category,
+      location: newJob.location.trim(),
+      budget: budgetNumber,
+      deadline: newJob.deadline.trim() || "Flexible",
+      description: newJob.description.trim(),
+      poster: "New Client",
+      source: "Direct Post",
+      sourceUrl: "",
+      applyUrl: "",
+      bids: [],
+    };
+
+    setJobs([job, ...jobs]);
+    setSelectedJob(job);
+    setNewJob({ title: "", category: "Moving Help", location: "", budget: "", deadline: "", description: "" });
+    setFormMessage("Your job was posted.");
+  }
+
+  function importCraigslistJob(e) {
+    e.preventDefault();
+    setImportMessage("");
+
+    const sourceUrl = safeExternalUrl(importJob.craigslistUrl.trim());
+    const applyUrl = safeExternalUrl(importJob.applyUrl.trim()) || sourceUrl;
+    const budgetNumber = Number(importJob.budget);
+
+    if (!sourceUrl || !looksLikeCraigslistUrl(sourceUrl)) {
+      setImportMessage("Paste a real Craigslist job link.");
+      return;
+    }
+
+    if (!importJob.title.trim() || !importJob.location.trim() || !importJob.description.trim()) {
+      setImportMessage("Add the job name, place, and details from your listing.");
+      return;
+    }
+
+    if (!Number.isFinite(budgetNumber) || budgetNumber <= 0) {
+      setImportMessage("Please enter a real budget over $0.");
+      return;
+    }
+
+    const job = {
+      id: Date.now(),
+      title: importJob.title.trim(),
+      category: importJob.category,
+      location: importJob.location.trim(),
+      budget: budgetNumber,
+      deadline: importJob.deadline.trim() || "See Craigslist post",
+      description: importJob.description.trim(),
+      poster: "Craigslist Poster",
+      source: "Craigslist Import",
+      sourceUrl,
+      applyUrl,
+      bids: [],
+    };
+
+    setJobs([job, ...jobs]);
+    setSelectedJob(job);
+    setImportJob({ craigslistUrl: "", applyUrl: "", title: "", category: "Moving Help", location: "", budget: "", deadline: "", description: "" });
+    setImportMessage("Craigslist listing was imported.");
+  }
+
+  function placeBid(e) {
+    e.preventDefault();
+    setBidMessage("");
+
+    const bidAmount = Number(bid.amount);
+    if (!selectedJob) {
+      setBidMessage("Pick a job first.");
+      return;
+    }
+
+    if (!bid.name.trim()) {
+      setBidMessage("Please enter your name.");
+      return;
+    }
+
+    if (!Number.isFinite(bidAmount) || bidAmount <= 0) {
+      setBidMessage("Please enter a real bid over $0.");
+      return;
+    }
+
+    const updatedJobs = jobs.map((job) => {
+      if (job.id !== selectedJob.id) return job;
+      return {
+        ...job,
+        bids: [{ name: bid.name.trim(), amount: bidAmount, note: bid.note.trim() || "I can do this job." }, ...job.bids],
+      };
+    });
+
+    const updatedSelected = updatedJobs.find((job) => job.id === selectedJob.id);
+    setJobs(updatedJobs);
+    setSelectedJob(updatedSelected);
+    setBid({ name: "", amount: "", note: "" });
+    setBidMessage("Your bid was sent.");
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f7f3ea] text-[#1f2933]">
+      <header className="bg-[#eef6f3] border-b border-[#d7e5df]">
+        <div className="mx-auto max-w-7xl px-4 py-6 md:py-8">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="max-w-3xl">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-[#2f6f63] font-bold shadow-sm">
+                <Icon name="heart" size={18} /> Easy Job Bids
+              </div>
+              <h1 className="mt-4 text-3xl md:text-5xl font-extrabold leading-tight text-[#173b35]">Find help. Post work. Get fair bids.</h1>
+              <p className="mt-3 text-lg md:text-xl text-[#50645f] leading-relaxed">A simple place where people can post small jobs and workers can offer a price to do the work.</p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <a href="#jobs" className="rounded-2xl bg-white px-6 py-4 text-center font-bold text-[#173b35] shadow-sm border border-[#d7e5df] hover:bg-[#fbfffd]">View Jobs</a>
+              <a href="#import-job" className="rounded-2xl bg-[#fff4d8] px-6 py-4 text-center font-bold text-[#6b561a] shadow-sm border border-[#eadba8] hover:bg-[#fff0c7]">Import Craigslist</a>
+              <a href="#post-job" className="rounded-2xl bg-[#2f6f63] px-6 py-4 text-center font-bold text-white shadow-sm hover:bg-[#285e54]">Post a Job</a>
+            </div>
+          </div>
+
+          <div className="mt-7 grid gap-3 sm:grid-cols-4">
+            <StatCard label="Open Jobs" value={jobs.length} />
+            <StatCard label="Total Bids" value={totalBids} />
+            <StatCard label="Imported Jobs" value={importedJobs} />
+            <div className="rounded-3xl bg-white p-5 shadow-sm border border-[#e5ddd0]">
+              <p className="text-sm font-bold text-[#6b7c76]">How It Works</p>
+              <p className="mt-1 text-lg font-bold text-[#173b35]">Post → Bid → Hire</p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 py-8 grid gap-6 lg:grid-cols-[380px_1fr]">
+        <section id="jobs" className="space-y-5">
+          <Card className="bg-white border-[#e5ddd0] rounded-3xl shadow-sm">
+            <CardContent className="p-5 space-y-4">
+              <div>
+                <h2 className="text-2xl font-extrabold text-[#173b35]">Find a job</h2>
+                <p className="text-[#61716c] mt-1">Search by job, place, or type.</p>
+              </div>
+              <label className="block">
+                <span className="text-sm font-bold text-[#44524f]">Search</span>
+                <div className="relative mt-2">
+                  <Icon name="search" className="absolute left-4 top-4 text-[#6b7c76]" size={18} />
+                  <input className="input pl-12" placeholder="Example: delivery, repair, Hawthorne" value={search} onChange={(e) => setSearch(e.target.value)} />
+                </div>
+              </label>
+              <label className="block">
+                <span className="text-sm font-bold text-[#44524f]">Job type</span>
+                <select className="input mt-2" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  {categories.map((item) => <option key={item}>{item}</option>)}
+                </select>
+              </label>
+            </CardContent>
+          </Card>
+
+          <div className="space-y-3">
+            {filteredJobs.length ? filteredJobs.map((job) => (
+              <motion.button
+                key={job.id}
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.99 }}
+                onClick={() => setSelectedJob(job)}
+                className={`w-full text-left rounded-3xl border p-5 transition shadow-sm ${selectedJob?.id === job.id ? "bg-[#dff1ec] border-[#82b8ad]" : "bg-white border-[#e5ddd0] hover:border-[#82b8ad]"}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="inline-flex rounded-full bg-[#fff4d8] px-3 py-1 text-sm font-bold text-[#6b561a]">{job.category}</p>
+                    {job.source === "Craigslist Import" && <p className="mt-2 inline-flex rounded-full bg-[#e8eefb] px-3 py-1 text-sm font-bold text-[#3c4d73]"><Icon name="import" size={14} /> Craigslist</p>}
+                    <h3 className="mt-3 font-extrabold text-xl text-[#173b35]">{job.title}</h3>
+                  </div>
+                  <span className="rounded-2xl bg-[#f3faf7] px-3 py-2 font-extrabold text-[#2f6f63]">{money(job.budget)}</span>
+                </div>
+                <div className="mt-4 grid gap-2 text-sm text-[#61716c]">
+                  <span className="flex items-center gap-2"><Icon name="pin" size={15} /> {job.location}</span>
+                  <span className="flex items-center gap-2"><Icon name="gavel" size={15} /> {job.bids.length} bid{job.bids.length === 1 ? "" : "s"}</span>
+                </div>
+              </motion.button>
+            )) : (
+              <div className="rounded-3xl border border-[#e5ddd0] bg-white p-5 text-[#61716c]">No jobs found. Try a different word.</div>
+            )}
+          </div>
+        </section>
+
+        <section className="grid gap-6 xl:grid-cols-[1fr_400px]">
+          <div className="space-y-6">
+            {selectedJob && (
+              <Card className="bg-white border-[#e5ddd0] rounded-3xl shadow-sm overflow-hidden">
+                <CardContent className="p-6 md:p-8">
+                  <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-5">
+                    <div>
+                      <div className="flex flex-wrap gap-2">
+                        <p className="inline-flex rounded-full bg-[#dff1ec] px-4 py-2 font-bold text-[#2f6f63]">{selectedJob.category}</p>
+                        {selectedJob.source === "Craigslist Import" && <p className="inline-flex items-center gap-2 rounded-full bg-[#e8eefb] px-4 py-2 font-bold text-[#3c4d73]"><Icon name="import" size={16} /> Imported from Craigslist</p>}
+                      </div>
+                      <h2 className="text-3xl md:text-4xl font-extrabold mt-4 text-[#173b35]">{selectedJob.title}</h2>
+                      <p className="text-[#61716c] mt-2">Posted by {selectedJob.poster}</p>
+                    </div>
+                    <div className="rounded-3xl bg-[#fff4d8] p-5 text-center min-w-40 border border-[#eadba8]">
+                      <p className="text-sm font-bold text-[#6b561a]">Job budget</p>
+                      <p className="text-3xl font-extrabold text-[#173b35]">{money(selectedJob.budget)}</p>
+                    </div>
+                  </div>
+
+                  <div className="grid md:grid-cols-3 gap-3 mt-7">
+                    <InfoBox icon="pin" label="Place" value={selectedJob.location} />
+                    <InfoBox icon="clock" label="Time left" value={selectedJob.deadline} />
+                    <InfoBox icon="briefcase" label="Bids" value={`${selectedJob.bids.length} active`} />
+                  </div>
+
+                  <div className="mt-7 rounded-3xl bg-[#f7f3ea] p-5 border border-[#e5ddd0]">
+                    <h3 className="text-2xl font-extrabold mb-2 text-[#173b35]">Job details</h3>
+                    <p className="text-[#44524f] text-lg leading-relaxed">{selectedJob.description}</p>
+                  </div>
+
+                  {selectedJob.sourceUrl && (
+                    <div className="mt-5 flex flex-col sm:flex-row gap-3">
+                      <a href={selectedJob.sourceUrl} target="_blank" rel="noreferrer" className="rounded-2xl bg-white px-5 py-4 text-center font-bold text-[#173b35] shadow-sm border border-[#d7e5df] hover:bg-[#fbfffd]">
+                        <Icon name="external" size={16} /> View Original Post
+                      </a>
+                      <a href={selectedJob.applyUrl || selectedJob.sourceUrl} target="_blank" rel="noreferrer" className="rounded-2xl bg-[#2f6f63] px-5 py-4 text-center font-bold text-white shadow-sm hover:bg-[#285e54]">
+                        <Icon name="external" size={16} /> Apply on Original Site
+                      </a>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            <Card className="bg-white border-[#e5ddd0] rounded-3xl shadow-sm">
+              <CardContent className="p-6 md:p-8">
+                <h3 className="text-2xl font-extrabold mb-4 flex items-center gap-2 text-[#173b35]"><Icon name="gavel" /> Bids for this job</h3>
+                {selectedJob?.bids.length ? (
+                  <div className="space-y-3">
+                    {selectedJob.bids.map((item, index) => (
+                      <div key={`${item.name}-${item.amount}-${index}`} className="rounded-3xl bg-[#f7f3ea] p-5 border border-[#e5ddd0]">
+                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                          <div>
+                            <p className="font-extrabold text-lg flex items-center gap-2 text-[#173b35]"><Icon name="user" size={16} /> {item.name}</p>
+                            <p className="text-[#61716c] mt-1 leading-relaxed">{item.note}</p>
+                          </div>
+                          <p className="text-2xl font-extrabold text-[#2f6f63]">{money(item.amount)}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[#61716c] text-lg">No bids yet. You can be the first person to bid.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white border-[#e5ddd0] rounded-3xl shadow-sm">
+              <CardContent className="p-6">
+                <h3 className="text-xl font-extrabold mb-3 text-[#173b35]">App checks</h3>
+                <div className="grid gap-2 md:grid-cols-2">
+                  {testResults.map((test) => (
+                    <div key={test.name} className="flex items-center justify-between rounded-2xl bg-[#f7f3ea] border border-[#e5ddd0] px-4 py-3">
+                      <span className="text-sm font-semibold text-[#44524f]">{test.name}</span>
+                      <span className={test.passed ? "text-[#2f6f63] font-extrabold" : "text-red-700 font-extrabold"}>{test.passed ? "PASS" : "FAIL"}</span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <aside className="space-y-6">
+            <Card id="import-job" className="bg-white border-[#e5ddd0] rounded-3xl shadow-sm">
+              <CardContent className="p-6">
+                <h3 className="text-2xl font-extrabold mb-2 flex items-center gap-2 text-[#173b35]"><Icon name="import" /> Import Craigslist</h3>
+                <p className="text-[#61716c] mb-5">Paste your own Craigslist job link, then add the key details.</p>
+                <form onSubmit={importCraigslistJob} className="space-y-4">
+                  <FieldLabel label="Craigslist job link"><input className="input" placeholder="https://...craigslist.org/..." value={importJob.craigslistUrl} onChange={(e) => setImportJob({ ...importJob, craigslistUrl: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Apply link"><input className="input" placeholder="Optional. Leave blank to use Craigslist link." value={importJob.applyUrl} onChange={(e) => setImportJob({ ...importJob, applyUrl: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Job name"><input className="input" placeholder="Example: Need moving help" value={importJob.title} onChange={(e) => setImportJob({ ...importJob, title: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Job type"><select className="input" value={importJob.category} onChange={(e) => setImportJob({ ...importJob, category: e.target.value })}>{jobCategoryOptions.map((item) => <option key={item}>{item}</option>)}</select></FieldLabel>
+                  <FieldLabel label="Place"><input className="input" placeholder="City or Remote" value={importJob.location} onChange={(e) => setImportJob({ ...importJob, location: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Budget"><input className="input" type="number" min="1" placeholder="Example: 250" value={importJob.budget} onChange={(e) => setImportJob({ ...importJob, budget: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="When do you need it?"><input className="input" placeholder="Example: This week" value={importJob.deadline} onChange={(e) => setImportJob({ ...importJob, deadline: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Job details"><textarea className="input min-h-28" placeholder="Copy short details from your listing." value={importJob.description} onChange={(e) => setImportJob({ ...importJob, description: e.target.value })} /></FieldLabel>
+                  {importMessage && <p className="rounded-2xl bg-[#dff1ec] px-4 py-3 text-sm font-bold text-[#2f6f63]">{importMessage}</p>}
+                  <Button className="w-full rounded-2xl bg-[#fff4d8] text-[#6b561a] hover:bg-[#fff0c7] py-6 text-lg font-extrabold border border-[#eadba8]">Import Listing</Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card id="post-job" className="bg-white border-[#e5ddd0] rounded-3xl shadow-sm">
+              <CardContent className="p-6">
+                <h3 className="text-2xl font-extrabold mb-2 flex items-center gap-2 text-[#173b35]"><Icon name="plus" /> Post a job</h3>
+                <p className="text-[#61716c] mb-5">Tell people what you need done.</p>
+                <form onSubmit={addJob} className="space-y-4">
+                  <FieldLabel label="Job name"><input className="input" placeholder="Example: Fix my fence" value={newJob.title} onChange={(e) => setNewJob({ ...newJob, title: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Job type"><select className="input" value={newJob.category} onChange={(e) => setNewJob({ ...newJob, category: e.target.value })}>{jobCategoryOptions.map((item) => <option key={item}>{item}</option>)}</select></FieldLabel>
+                  <FieldLabel label="Place"><input className="input" placeholder="City or Remote" value={newJob.location} onChange={(e) => setNewJob({ ...newJob, location: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Budget"><input className="input" type="number" min="1" placeholder="Example: 250" value={newJob.budget} onChange={(e) => setNewJob({ ...newJob, budget: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="When do you need it?"><input className="input" placeholder="Example: This week" value={newJob.deadline} onChange={(e) => setNewJob({ ...newJob, deadline: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Job details"><textarea className="input min-h-28" placeholder="Use short, clear details." value={newJob.description} onChange={(e) => setNewJob({ ...newJob, description: e.target.value })} /></FieldLabel>
+                  {formMessage && <p className="rounded-2xl bg-[#dff1ec] px-4 py-3 text-sm font-bold text-[#2f6f63]">{formMessage}</p>}
+                  <Button className="w-full rounded-2xl bg-[#2f6f63] text-white hover:bg-[#285e54] py-6 text-lg font-extrabold">Post Job</Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-white border-[#e5ddd0] rounded-3xl shadow-sm">
+              <CardContent className="p-6">
+                <h3 className="text-2xl font-extrabold mb-2 flex items-center gap-2 text-[#173b35]"><Icon name="dollar" /> Make a bid</h3>
+                <p className="text-[#61716c] mb-5">Offer a price for the job shown.</p>
+                <form onSubmit={placeBid} className="space-y-4">
+                  <FieldLabel label="Your name"><input className="input" placeholder="Example: Roscoe" value={bid.name} onChange={(e) => setBid({ ...bid, name: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Your price"><input className="input" type="number" min="1" placeholder="Example: 200" value={bid.amount} onChange={(e) => setBid({ ...bid, amount: e.target.value })} /></FieldLabel>
+                  <FieldLabel label="Short message"><textarea className="input min-h-28" placeholder="Say why you are a good choice." value={bid.note} onChange={(e) => setBid({ ...bid, note: e.target.value })} /></FieldLabel>
+                  {bidMessage && <p className="rounded-2xl bg-[#dff1ec] px-4 py-3 text-sm font-bold text-[#2f6f63]">{bidMessage}</p>}
+                  <Button className="w-full rounded-2xl bg-[#173b35] text-white hover:bg-[#102b27] py-6 text-lg font-extrabold">Send Bid</Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-[#eef6f3] text-[#173b35] border-[#d7e5df] rounded-3xl shadow-sm">
+              <CardContent className="p-6 space-y-3">
+                <h3 className="text-xl font-extrabold">Safety tools to add next</h3>
+                <p className="flex gap-2"><Icon name="shield" size={18} /> Verified accounts</p>
+                <p className="flex gap-2"><Icon name="star" size={18} /> Ratings after each job</p>
+                <p className="flex gap-2"><Icon name="dollar" size={18} /> Hold payment until work is done</p>
+              </CardContent>
+            </Card>
+          </aside>
+        </section>
+      </main>
+
+      <style>{`
+        .input {
+          width: 100%;
+          border-radius: 1rem;
+          background: #fbfffd;
+          border: 1px solid #cfded8;
+          padding: 0.9rem 1rem;
+          outline: none;
+          color: #1f2933;
+          font-size: 1rem;
+          line-height: 1.5;
+        }
+        .input::placeholder { color: #87938f; }
+        .input:focus {
+          border-color: #2f6f63;
+          box-shadow: 0 0 0 4px rgba(47, 111, 99, 0.15);
+        }
+        button, a, input, select, textarea { transition: all 160ms ease; }
+      `}</style>
+    </div>
+  );
+}
+
+function FieldLabel({ label, children }) {
+  return (
+    <label className="block">
+      <span className="mb-2 block text-sm font-extrabold text-[#44524f]">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function InfoBox({ icon, label, value }) {
+  return (
+    <div className="rounded-3xl bg-[#eef6f3] p-4 border border-[#d7e5df]">
+      <p className="flex items-center gap-2 text-sm font-bold text-[#61716c]"><Icon name={icon} size={16} /> {label}</p>
+      <p className="mt-1 text-lg font-extrabold text-[#173b35]">{value}</p>
+    </div>
+  );
+}
+
+function StatCard({ label, value }) {
+  return (
+    <div className="rounded-3xl bg-white p-5 shadow-sm border border-[#e5ddd0]">
+      <p className="text-sm font-bold text-[#6b7c76]">{label}</p>
+      <p className="mt-1 text-3xl font-extrabold text-[#173b35]">{value}</p>
+    </div>
+  );
+}
